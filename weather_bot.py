@@ -423,11 +423,11 @@ def get_nws_alerts():
             "test message", "system message", "test",
         }:
             continue
-        if message_type in {"update", "cancel"}:
-            for reference in p.get("references") or []:
-                referenced_id = alert_identifier(reference)
-                if referenced_id:
-                    superseded_ids.add(referenced_id)
+        # Some NWS products carry references even when messageType is "alert".
+        for reference in p.get("references") or []:
+            referenced_id = alert_identifier(reference)
+            if referenced_id:
+                superseded_ids.add(referenced_id)
 
     alerts = []
 
