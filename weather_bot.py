@@ -394,12 +394,19 @@ def get_nws_alerts():
         "application/geo+json, application/json",
     ).decode("utf-8"))
 
-    alerts = []
+    features = data.get("features", [])
+    superseded_ids = set()
 
-    for feature in data.get("features", []):
+    def alert_identifier(value):
+        if isinstance(value, dict):
+            value = value.get("identifier") or value.get("@id") or value.get("id")
+        return str(value or "").strip().rstrip("/").rsplit("/", 1)[-1]
+
+    # NWS updates and cancellations reference earlier messages they replace.
+    # Remove those earlier messages from this snapshot so one event does not
+    # accumulate its entire update history in the grouped Details field.
+    for feature in features:
         p = feature.get("properties") or {}
-
-        # Filter diagnostic, test, and non-public NWS records.
         status = str(p.get("status") or "").strip().lower()
         scope = str(p.get("scope") or "").strip().lower()
         message_type = str(p.get("messageType") or "").strip().lower()
@@ -416,12 +423,48 @@ def get_nws_alerts():
             "test message", "system message", "test",
         }:
             continue
+        if message_type in {"update", "cancel"}:
+            for reference in p.get("references") or []:
+                referenced_id = alert_identifier(reference)
+                if referenced_id:
+                    superseded_ids.add(referenced_id)
+
+    alerts = []
+
+    for feature in features:
+        p = feature.get("properties") or {}
+
+        # Filter diagnostic, test, non-public, and cancellation records.
+        status = str(p.get("status") or "").strip().lower()
+        scope = str(p.get("scope") or "").strip().lower()
+        message_type = str(p.get("messageType") or "").strip().lower()
+        event_name = str(p.get("event") or "").strip().lower()
+        feature_id = str(feature.get("id") or p.get("id") or "")
+
+        if status and status != "actual":
+            continue
+        if scope and scope != "public":
+            continue
+        if message_type and message_type not in {"alert", "update", "cancel"}:
+            continue
+        if message_type == "cancel":
+            continue
+        if "keepalive" in feature_id.lower() or event_name in {
+            "test message", "system message", "test",
+        }:
+            continue
 
         source_id = (
             feature.get("id")
             or p.get("id")
             or json.dumps(p, sort_keys=True)
         )
+        source_ids = {
+            alert_identifier(feature.get("id")),
+            alert_identifier(p.get("id")),
+        }
+        if source_ids & superseded_ids:
+            continue
 
         geometry = feature.get("geometry")
         if not geometry or not geometry.get("coordinates"):
