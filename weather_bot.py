@@ -559,7 +559,8 @@ def combine_same_locations(items):
     grouped = {}
     for item in items:
         area = " ".join(available(item.get("area")).casefold().split())
-        key = area if area != NA.casefold() else f"unknown:{item['id']}"
+        event_key = available(item.get("event")).casefold()
+        key = f"{area}|{event_key}" if area != NA.casefold() else f"unknown:{item['id']}"
         if key not in grouped:
             grouped[key] = dict(item)
             grouped[key]["_events"] = [available(item.get("event"))]
